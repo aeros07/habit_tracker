@@ -1,0 +1,6 @@
+{
+  "name": "Habit Tracker & Smart Task Planner",
+  "description": "Pelacak kebiasaan harian & perencana tugas pintar dengan AI pemecah target, timer fokus pomodoro, analisis konsistensi, dan audio ambient.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
