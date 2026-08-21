@@ -125,36 +125,76 @@ export const HabitCard: React.FC<HabitCardProps> = ({
           </div>
 
           <button
-            onClick={() => setShowMenu(!showMenu)}
-            className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+            id={`habit-menu-btn-${habit.id}`}
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              setShowMenu((prev) => !prev);
+            }}
+            className={`p-1.5 rounded-lg transition-colors cursor-pointer ${
+              showMenu
+                ? 'bg-slate-200 dark:bg-slate-700 text-slate-800 dark:text-slate-100'
+                : 'text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800'
+            }`}
+            title="Opsi Kebiasaan"
           >
-            <MoreVertical className="w-4 h-4" />
+            <MoreVertical className="w-4 h-4 pointer-events-none" />
           </button>
 
           {showMenu && (
-            <div className="absolute right-0 top-8 w-36 bg-white dark:bg-slate-800 rounded-xl shadow-lg border border-slate-200 dark:border-slate-700 p-1 z-30 animate-in fade-in">
-              <button
-                onClick={() => { setShowMenu(false); onEdit(habit); }}
-                className="w-full flex items-center gap-2 px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700/60 rounded-lg text-left"
-              >
-                <Edit3 className="w-3.5 h-3.5" />
-                Edit Kebiasaan
-              </button>
-              <button
-                onClick={() => { setShowMenu(false); setShowDetails(!showDetails); }}
-                className="w-full flex items-center gap-2 px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700/60 rounded-lg text-left"
-              >
-                <HelpCircle className="w-3.5 h-3.5" />
-                Detail Atomic
-              </button>
-              <button
-                onClick={() => { setShowMenu(false); onDelete(habit.id); }}
-                className="w-full flex items-center gap-2 px-3 py-2 text-xs font-medium text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 rounded-lg text-left"
-              >
-                <Trash2 className="w-3.5 h-3.5" />
-                Hapus
-              </button>
-            </div>
+            <>
+              {/* Invisible full-screen backdrop to dismiss menu on click outside */}
+              <div 
+                className="fixed inset-0 z-40" 
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setShowMenu(false);
+                }} 
+              />
+              
+              <div className="absolute right-0 top-9 w-40 bg-white dark:bg-slate-800 rounded-xl shadow-xl border border-slate-200 dark:border-slate-700 p-1.5 z-50 animate-in fade-in zoom-in-95">
+                <button
+                  type="button"
+                  onClick={(e) => { 
+                    e.stopPropagation(); 
+                    setShowMenu(false); 
+                    onEdit(habit); 
+                  }}
+                  className="w-full flex items-center gap-2.5 px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700 rounded-lg text-left transition-colors cursor-pointer"
+                >
+                  <Edit3 className="w-3.5 h-3.5 text-indigo-500" />
+                  <span>Edit Kebiasaan</span>
+                </button>
+                
+                {(habit.cue || habit.reward) && (
+                  <button
+                    type="button"
+                    onClick={(e) => { 
+                      e.stopPropagation(); 
+                      setShowMenu(false); 
+                      setShowDetails(!showDetails); 
+                    }}
+                    className="w-full flex items-center gap-2.5 px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700 rounded-lg text-left transition-colors cursor-pointer"
+                  >
+                    <HelpCircle className="w-3.5 h-3.5 text-amber-500" />
+                    <span>{showDetails ? 'Tutup Detail' : 'Detail Atomic'}</span>
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  onClick={(e) => { 
+                    e.stopPropagation(); 
+                    setShowMenu(false); 
+                    onDelete(habit.id); 
+                  }}
+                  className="w-full flex items-center gap-2.5 px-3 py-2 text-xs font-medium text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/50 rounded-lg text-left transition-colors cursor-pointer"
+                >
+                  <Trash2 className="w-3.5 h-3.5 text-rose-500" />
+                  <span>Hapus</span>
+                </button>
+              </div>
+            </>
           )}
         </div>
       </div>
