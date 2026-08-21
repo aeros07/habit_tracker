@@ -9,7 +9,10 @@ import {
   Task, 
   FocusSession, 
   UserProfile, 
-  Achievement 
+  Achievement,
+  AuthUser,
+  AppView,
+  AuthMode
 } from './types';
 import { 
   INITIAL_HABITS, 
@@ -24,6 +27,9 @@ import { TaskList } from './components/Tasks/TaskList';
 import { FocusTimer } from './components/Focus/FocusTimer';
 import { AICoachTab } from './components/Coach/AICoachTab';
 import { StatsDashboard } from './components/Stats/StatsDashboard';
+import { LandingPage } from './components/Landing/LandingPage';
+import { AuthPage } from './components/Auth/AuthPage';
+import { getCurrentUser, logoutUser, loginAsGuest } from './utils/authStorage';
 import { soundManager } from './utils/audio';
 
 export default function App() {
@@ -31,6 +37,18 @@ export default function App() {
   const [isDarkMode, setIsDarkMode] = useState<boolean>(() => {
     return localStorage.getItem('theme') === 'dark';
   });
+
+  // Authentication & View State
+  const [currentUser, setCurrentUser] = useState<AuthUser | null>(() => {
+    return getCurrentUser();
+  });
+  
+  const [currentView, setCurrentView] = useState<AppView>(() => {
+    // If already logged in, enter app directly, otherwise default to landing
+    return getCurrentUser() ? 'app' : 'landing';
+  });
+
+  const [authMode, setAuthMode] = useState<AuthMode>('login');
 
   // State with LocalStorage Persistence
   const [habits, setHabits] = useState<Habit[]>(() => {
@@ -142,6 +160,8 @@ export default function App() {
 
   // Habit Handlers
   const handleToggleHabitDate = (habitId: string, dateStr: string) => {
+    if (dateStr > getTodayString()) return; // Cannot check future dates
+
     setHabits(prev => {
       const updated = prev.map(h => {
         if (h.id !== habitId) return h;
@@ -346,6 +366,37 @@ export default function App() {
     if (payload.achievements) setAchievements(payload.achievements);
   };
 
+  // Auth Handlers
+  const handleAuthSuccess = (user: AuthUser) => {
+    setCurrentUser(user);
+    setUserProfile(prev => ({
+      ...prev,
+      name: user.name
+    }));
+    setCurrentView('app');
+  };
+
+  const handleLogout = () => {
+    logoutUser();
+    setCurrentUser(null);
+    setCurrentView('landing');
+    soundManager.playChime('complete');
+  };
+
+  const handleOpenAuth = (mode: AuthMode = 'login') => {
+    setAuthMode(mode);
+    setCurrentView('auth');
+  };
+
+  const handleNavigateLanding = () => {
+    setCurrentView('landing');
+  };
+
+  const handleLaunchGuest = () => {
+    const guest = loginAsGuest();
+    handleAuthSuccess(guest);
+  };
+
   // Summary counts
   const todayStr = getTodayString();
   const todayHabitsCount = {
@@ -362,6 +413,32 @@ export default function App() {
   const todaySessions = sessions.filter(s => s.completedAt.startsWith(todayStr));
   const todayFocusMinutes = todaySessions.reduce((acc, s) => acc + s.durationMinutes, 0);
 
+  // 1. Landing Page View
+  if (currentView === 'landing') {
+    return (
+      <LandingPage
+        currentUser={currentUser}
+        onOpenAuth={handleOpenAuth}
+        onEnterDashboard={() => setCurrentView('app')}
+        onLaunchGuest={handleLaunchGuest}
+        isDarkMode={isDarkMode}
+        setIsDarkMode={setIsDarkMode}
+      />
+    );
+  }
+
+  // 2. Auth Page (Login / Register / Forgot) View
+  if (currentView === 'auth') {
+    return (
+      <AuthPage
+        initialMode={authMode}
+        onAuthSuccess={handleAuthSuccess}
+        onNavigateLanding={handleNavigateLanding}
+      />
+    );
+  }
+
+  // 3. Main Dashboard Workspace View
   return (
     <div className="min-h-screen flex flex-col bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 transition-colors">
       
@@ -376,6 +453,10 @@ export default function App() {
         todayFocusMinutes={todayFocusMinutes}
         isDarkMode={isDarkMode}
         setIsDarkMode={setIsDarkMode}
+        currentUser={currentUser}
+        onNavigateLanding={handleNavigateLanding}
+        onOpenAuth={handleOpenAuth}
+        onLogout={handleLogout}
       />
 
       {/* Main Content Area */}
@@ -444,7 +525,17 @@ export default function App() {
       <footer className="border-t border-slate-200 dark:border-slate-800/80 py-4 text-center text-xs text-slate-500 dark:text-slate-400">
         <div className="max-w-7xl mx-auto px-4 flex flex-col sm:flex-row items-center justify-between gap-2">
           <span>HabitMaster • Deep Focus & Smart Task Planner Suite</span>
-          <span className="text-[11px]">Powered by Google Gemini 2.5 & Web Audio</span>
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={handleNavigateLanding}
+              className="hover:text-indigo-600 dark:hover:text-indigo-400 font-semibold cursor-pointer"
+            >
+              Halaman Depan
+            </button>
+            <span>•</span>
+            <span className="text-[11px]">Powered by Google Gemini 2.5 & Web Audio</span>
+          </div>
         </div>
       </footer>
 

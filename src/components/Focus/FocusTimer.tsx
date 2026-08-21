@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { 
   Play, 
   Pause, 
+  Square,
   RotateCcw, 
   Sparkles, 
   Volume2, 
@@ -12,10 +13,15 @@ import {
   Wind,
   Coffee,
   Check,
-  Award
+  Award,
+  Upload,
+  Music,
+  Trash2,
+  HardDrive
 } from 'lucide-react';
-import { FocusMode, FocusSession, Task, UserProfile } from '../../types';
-import { soundManager } from '../../utils/audio';
+import { FocusMode, FocusSession, Task, UserProfile, CachedTrack } from '../../types';
+import { soundManager, AudioPlaybackState } from '../../utils/audio';
+import { getAllCachedTracks, saveTrackToCache, deleteTrackFromCache } from '../../utils/audioCache';
 import confetti from 'canvas-confetti';
 
 interface FocusTimerProps {
@@ -44,6 +50,31 @@ export const FocusTimer: React.FC<FocusTimerProps> = ({
   const [showBreathing, setShowBreathing] = useState(false);
   const [breathPhase, setBreathPhase] = useState<'Tarik Napas' | 'Tahan' | 'Hembuskan' | 'Istirahat'>('Tarik Napas');
   const [breathCount, setBreathCount] = useState(4);
+  const [soundTab, setSoundTab] = useState<'preset' | 'cached'>('preset');
+  const [cachedTracks, setCachedTracks] = useState<CachedTrack[]>([]);
+  const [isUploading, setIsUploading] = useState(false);
+  const [playbackState, setPlaybackState] = useState<AudioPlaybackState>(soundManager.getState());
+  const focusAudioInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    const unsub = soundManager.subscribe((state) => {
+      setPlaybackState(state);
+    });
+    return () => unsub();
+  }, []);
+
+  const loadFocusCachedTracks = async () => {
+    try {
+      const tracks = await getAllCachedTracks();
+      setCachedTracks(tracks);
+    } catch {
+      // ignore
+    }
+  };
+
+  useEffect(() => {
+    loadFocusCachedTracks();
+  }, []);
 
   const initialDurationRef = useRef(25 * 60);
   const timerRef = useRef<NodeJS.Timeout | null>(null);
@@ -176,18 +207,51 @@ export const FocusTimer: React.FC<FocusTimerProps> = ({
     ? ((initialDurationRef.current - timeLeft) / initialDurationRef.current) * 100 
     : 0;
 
-  // Soundscape toggling
-  const handleAmbientClick = (sound: 'none' | 'rain' | 'whitenoise' | 'alpha' | 'forest' | 'waves') => {
-    const nextSound = userProfile.ambientSound === sound ? 'none' : sound;
-    setUserProfile(prev => {
-      const up = { ...prev, ambientSound: nextSound };
-      if (nextSound === 'none') {
-        soundManager.stopAmbient();
+  // Soundscape play/pause/stop
+  const handleAmbientPlayPause = (soundId: string) => {
+    if (playbackState.currentSound === soundId) {
+      if (playbackState.isPlaying) {
+        soundManager.pause();
       } else {
-        soundManager.setAmbient(nextSound, up.ambientVolume);
+        soundManager.resume();
       }
-      return up;
-    });
+      return;
+    }
+
+    setUserProfile(prev => ({ ...prev, ambientSound: soundId }));
+    soundManager.setAmbient(soundId, userProfile.ambientVolume);
+  };
+
+  const handleAmbientStop = () => {
+    soundManager.stopAmbient();
+    setUserProfile(prev => ({ ...prev, ambientSound: 'none' }));
+  };
+
+  const handleFocusAudioUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = e.target.files;
+    if (!files || files.length === 0) return;
+    setIsUploading(true);
+    try {
+      for (let i = 0; i < files.length; i++) {
+        await saveTrackToCache(files[i]);
+      }
+      await loadFocusCachedTracks();
+      setSoundTab('cached');
+      if (focusAudioInputRef.current) focusAudioInputRef.current.value = '';
+    } catch {
+      // ignore
+    } finally {
+      setIsUploading(false);
+    }
+  };
+
+  const handleFocusAudioDelete = async (id: string) => {
+    if (userProfile.ambientSound === id) {
+      soundManager.stopAmbient();
+      setUserProfile(prev => ({ ...prev, ambientSound: 'none' }));
+    }
+    await deleteTrackFromCache(id);
+    await loadFocusCachedTracks();
   };
 
   const totalFocusMinutesToday = todaySessions.reduce((acc, s) => acc + s.durationMinutes, 0);
@@ -402,67 +466,202 @@ export const FocusTimer: React.FC<FocusTimerProps> = ({
         {/* Right Column: Ambient Soundscapes & Today Log */}
         <div className="space-y-6">
           
-          {/* Ambient Soundscapes Card */}
+          {/* Ambient & Cached Soundscapes Card */}
           <div className="bg-white dark:bg-slate-900 rounded-3xl p-6 border border-slate-200 dark:border-slate-800 shadow-sm space-y-4">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <Volume2 className="w-5 h-5 text-indigo-600 dark:text-indigo-400" />
                 <h3 className="font-heading font-bold text-base text-slate-900 dark:text-slate-100">
-                  Suara Ambient Fokus
+                  Audio & Musik Fokus
                 </h3>
               </div>
-              <span className="text-xs text-slate-400">Web Audio Synth</span>
+              <div className="flex items-center gap-1 bg-slate-100 dark:bg-slate-800 p-1 rounded-xl text-xs font-semibold">
+                <button
+                  type="button"
+                  onClick={() => setSoundTab('preset')}
+                  className={`px-2.5 py-1 rounded-lg transition-colors cursor-pointer ${
+                    soundTab === 'preset'
+                      ? 'bg-white dark:bg-slate-900 text-indigo-600 dark:text-indigo-400 shadow-xs'
+                      : 'text-slate-500 hover:text-slate-900 dark:hover:text-slate-100'
+                  }`}
+                >
+                  Preset
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSoundTab('cached')}
+                  className={`px-2.5 py-1 rounded-lg transition-colors cursor-pointer ${
+                    soundTab === 'cached'
+                      ? 'bg-white dark:bg-slate-900 text-indigo-600 dark:text-indigo-400 shadow-xs'
+                      : 'text-slate-500 hover:text-slate-900 dark:hover:text-slate-100'
+                  }`}
+                >
+                  Cache ({cachedTracks.length})
+                </button>
+              </div>
             </div>
 
-            <div className="grid grid-cols-2 gap-2">
-              {[
-                { id: 'rain', name: 'Hujan Rintik', icon: '🌧️', desc: 'Meredam kebisingan' },
-                { id: 'alpha', name: 'Alpha 10Hz', icon: '🧠', desc: 'Binaural konsentrasi' },
-                { id: 'whitenoise', name: 'White Noise', icon: '💨', desc: 'Stabilkan atensi' },
-                { id: 'forest', name: 'Hutan Asri', icon: '🌲', desc: 'Ketenangan alami' },
-                { id: 'waves', name: 'Ombak Laut', icon: '🌊', desc: 'Irama rileks' },
-                { id: 'none', name: 'Hening', icon: '🔇', desc: 'Tanpa suara' }
-              ].map((snd) => {
-                const isSelected = userProfile.ambientSound === snd.id;
-                return (
-                  <button
-                    key={snd.id}
-                    onClick={() => handleAmbientClick(snd.id as never)}
-                    className={`p-3 rounded-2xl border text-left transition-all ${
-                      isSelected
-                        ? 'bg-indigo-600 text-white border-indigo-600 shadow-sm'
-                        : 'bg-slate-50 dark:bg-slate-800/60 border-slate-200 dark:border-slate-700/80 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
-                    }`}
+            {soundTab === 'preset' ? (
+              <div className="grid grid-cols-2 gap-2">
+                {[
+                  { id: 'rain', name: 'Hujan Rintik', icon: '🌧️', desc: 'Meredam kebisingan' },
+                  { id: 'alpha', name: 'Alpha 10Hz', icon: '🧠', desc: 'Binaural konsentrasi' },
+                  { id: 'whitenoise', name: 'White Noise', icon: '💨', desc: 'Stabilkan atensi' },
+                  { id: 'forest', name: 'Hutan Asri', icon: '🌲', desc: 'Ketenangan alami' },
+                  { id: 'waves', name: 'Ombak Laut', icon: '🌊', desc: 'Irama rileks' }
+                ].map((snd) => {
+                  const isSelected = playbackState.currentSound === snd.id;
+                  const isPlaying = isSelected && playbackState.isPlaying;
+
+                  return (
+                    <button
+                      key={snd.id}
+                      type="button"
+                      onClick={() => handleAmbientPlayPause(snd.id)}
+                      className={`p-3 rounded-2xl border text-left transition-all cursor-pointer ${
+                        isSelected
+                          ? 'bg-indigo-600 text-white border-indigo-600 shadow-sm'
+                          : 'bg-slate-50 dark:bg-slate-800/60 border-slate-200 dark:border-slate-700/80 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between mb-1">
+                        <span className="text-base">{snd.icon}</span>
+                        {isSelected && (
+                          <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-white/20">
+                            {isPlaying ? 'Putar' : 'Jeda'}
+                          </span>
+                        )}
+                      </div>
+                      <div className="font-bold text-xs">{snd.name}</div>
+                      <div className={`text-[10px] ${isSelected ? 'text-indigo-200' : 'text-slate-400'}`}>
+                        {snd.desc}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            ) : (
+              <div className="space-y-3">
+                {/* Upload track to cache button */}
+                <div>
+                  <input
+                    ref={focusAudioInputRef}
+                    type="file"
+                    accept="audio/*,.mp3,.wav,.ogg,.m4a,.aac,.flac"
+                    multiple
+                    onChange={handleFocusAudioUpload}
+                    className="hidden"
+                    id="focus-custom-audio-input"
+                  />
+                  <label
+                    htmlFor="focus-custom-audio-input"
+                    className="w-full flex items-center justify-center gap-2 py-2 px-3 rounded-xl border border-dashed border-indigo-300 dark:border-indigo-800 bg-indigo-50/50 dark:bg-indigo-950/30 text-xs font-bold text-indigo-700 dark:text-indigo-300 cursor-pointer hover:bg-indigo-50 transition-colors"
                   >
-                    <div className="text-base mb-1">{snd.icon}</div>
-                    <div className="font-bold text-xs">{snd.name}</div>
-                    <div className={`text-[10px] ${isSelected ? 'text-indigo-200' : 'text-slate-400'}`}>
-                      {snd.desc}
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
-
-            {userProfile.ambientSound !== 'none' && (
-              <div className="pt-2 border-t border-slate-100 dark:border-slate-800 space-y-1">
-                <div className="flex items-center justify-between text-xs text-slate-500">
-                  <span>Volume Suara</span>
-                  <span>{Math.round(userProfile.ambientVolume * 100)}%</span>
+                    <Upload className="w-3.5 h-3.5" />
+                    <span>{isUploading ? 'Menyimpan...' : '+ Tambah Lagu / Audio ke Cache'}</span>
+                  </label>
                 </div>
-                <input
-                  type="range"
-                  min="0"
-                  max="1"
-                  step="0.05"
-                  value={userProfile.ambientVolume}
-                  onChange={(e) => {
-                    const v = parseFloat(e.target.value);
-                    setUserProfile(prev => ({ ...prev, ambientVolume: v }));
-                    soundManager.setAmbientVolume(v);
-                  }}
-                  className="w-full h-1.5 bg-slate-200 dark:bg-slate-700 rounded-lg appearance-none cursor-pointer accent-indigo-600"
-                />
+
+                {/* Cached tracks list */}
+                <div className="max-h-48 overflow-y-auto space-y-1.5">
+                  {cachedTracks.length === 0 ? (
+                    <div className="py-6 text-center text-xs text-slate-400">
+                      Belum ada musik di cache. Klik tombol di atas untuk mengunggah lagu favorit Anda.
+                    </div>
+                  ) : (
+                    cachedTracks.map((track) => {
+                      const isSelected = playbackState.currentSound === track.id;
+                      const isPlaying = isSelected && playbackState.isPlaying;
+
+                      return (
+                        <div
+                          key={track.id}
+                          className={`flex items-center justify-between p-2 rounded-xl border transition-all ${
+                            isSelected
+                              ? 'bg-indigo-50 dark:bg-indigo-950/60 border-indigo-300 dark:border-indigo-700'
+                              : 'bg-slate-50 dark:bg-slate-800/60 border-slate-200/70 dark:border-slate-700/60'
+                          }`}
+                        >
+                          <button
+                            type="button"
+                            onClick={() => handleAmbientPlayPause(track.id)}
+                            className="flex items-center gap-2 min-w-0 flex-1 text-left cursor-pointer"
+                          >
+                            <div className={`w-6 h-6 rounded-lg flex items-center justify-center shrink-0 ${
+                              isSelected ? 'bg-indigo-600 text-white' : 'bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-300'
+                            }`}>
+                              {isPlaying ? <Pause className="w-3 h-3" /> : <Play className="w-3 h-3 ml-0.5" />}
+                            </div>
+                            <span className={`text-xs font-bold truncate ${
+                              isSelected ? 'text-indigo-700 dark:text-indigo-300' : 'text-slate-800 dark:text-slate-200'
+                            }`}>
+                              {track.name}
+                            </span>
+                          </button>
+                          <div className="flex items-center gap-1">
+                            {isSelected && (
+                              <button
+                                type="button"
+                                onClick={handleAmbientStop}
+                                className="p-1 text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 rounded-lg cursor-pointer"
+                                title="Stop (Reset dari awal)"
+                              >
+                                <Square className="w-3.5 h-3.5 fill-current" />
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => handleFocusAudioDelete(track.id)}
+                              className="p-1 text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 rounded-lg cursor-pointer"
+                              title="Hapus dari cache"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
+              </div>
+            )}
+
+            {playbackState.currentSound !== 'none' && (
+              <div className="pt-2 border-t border-slate-100 dark:border-slate-800 space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-bold text-indigo-600 dark:text-indigo-400">
+                    {playbackState.isPlaying ? '▶ Sedang Diputar' : '⏸ Dijeda'}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={handleAmbientStop}
+                    className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-50 dark:bg-rose-950/40 text-rose-600 dark:text-rose-400 text-xs font-semibold hover:bg-rose-100 transition-colors cursor-pointer"
+                    title="Stop dan reset dari awal"
+                  >
+                    <Square className="w-3 h-3 fill-current" />
+                    <span>Stop Musik (Reset)</span>
+                  </button>
+                </div>
+
+                <div className="space-y-1">
+                  <div className="flex items-center justify-between text-xs text-slate-500">
+                    <span>Volume Suara</span>
+                    <span>{Math.round(userProfile.ambientVolume * 100)}%</span>
+                  </div>
+                  <input
+                    type="range"
+                    min="0"
+                    max="1"
+                    step="0.05"
+                    value={userProfile.ambientVolume}
+                    onChange={(e) => {
+                      const v = parseFloat(e.target.value);
+                      setUserProfile(prev => ({ ...prev, ambientVolume: v }));
+                      soundManager.setAmbientVolume(v);
+                    }}
+                    className="w-full h-1.5 bg-slate-200 dark:bg-slate-700 rounded-lg appearance-none cursor-pointer accent-indigo-600"
+                  />
+                </div>
               </div>
             )}
           </div>

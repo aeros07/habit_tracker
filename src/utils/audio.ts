@@ -1,9 +1,26 @@
-// Web Audio API Ambient Sound Generator and Notification Chimes
+// Web Audio API Ambient Sound Generator, Custom Cached Audio Engine, and Notification Chimes
+import { getTrackBlobFromCache } from './audioCache';
+
+export interface AudioPlaybackState {
+  isPlaying: boolean;
+  isPaused: boolean;
+  currentSound: string;
+  currentTime: number;
+  duration: number;
+  volume: number;
+}
+
 class SoundManager {
   private ctx: AudioContext | null = null;
   private ambientGain: GainNode | null = null;
   private activeNodes: (AudioNode | number)[] = [];
   private currentAmbient: string = 'none';
+  private customAudioEl: HTMLAudioElement | null = null;
+  private customAudioUrl: string | null = null;
+  private isPausedState: boolean = false;
+  private currentVolume: number = 0.5;
+  private listeners: Set<(state: AudioPlaybackState) => void> = new Set();
+  private progressInterval: NodeJS.Timeout | null = null;
 
   private initContext() {
     if (!this.ctx) {
@@ -14,6 +31,46 @@ class SoundManager {
       this.ctx.resume();
     }
     return this.ctx;
+  }
+
+  public subscribe(listener: (state: AudioPlaybackState) => void) {
+    this.listeners.add(listener);
+    listener(this.getState());
+    return () => {
+      this.listeners.delete(listener);
+    };
+  }
+
+  public getState(): AudioPlaybackState {
+    return {
+      isPlaying: this.currentAmbient !== 'none' && !this.isPausedState,
+      isPaused: this.isPausedState,
+      currentSound: this.currentAmbient,
+      currentTime: this.customAudioEl ? this.customAudioEl.currentTime : 0,
+      duration: this.customAudioEl && !isNaN(this.customAudioEl.duration) ? this.customAudioEl.duration : 0,
+      volume: this.currentVolume
+    };
+  }
+
+  private notify() {
+    const state = this.getState();
+    this.listeners.forEach((listener) => listener(state));
+  }
+
+  private startProgressTracker() {
+    if (this.progressInterval) clearInterval(this.progressInterval);
+    this.progressInterval = setInterval(() => {
+      if (this.customAudioEl && !this.isPausedState && this.currentAmbient !== 'none') {
+        this.notify();
+      }
+    }, 400);
+  }
+
+  private stopProgressTracker() {
+    if (this.progressInterval) {
+      clearInterval(this.progressInterval);
+      this.progressInterval = null;
+    }
   }
 
   public playChime(type: 'success' | 'complete' | 'levelUp' = 'success') {
@@ -40,29 +97,25 @@ class SoundManager {
           osc.stop(now + index * 0.1 + 0.7);
         });
       } else if (type === 'complete') {
-        // Double ding
-        [587.33, 880.00].forEach((freq, idx) => {
-          const osc = ctx.createOscillator();
-          const gain = ctx.createGain();
-          osc.type = 'sine';
-          osc.frequency.setValueAtTime(freq, now + idx * 0.15);
-
-          gain.gain.setValueAtTime(0, now + idx * 0.15);
-          gain.gain.linearRampToValueAtTime(0.25, now + idx * 0.15 + 0.03);
-          gain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.15 + 0.8);
-
-          osc.connect(gain);
-          gain.connect(ctx.destination);
-
-          osc.start(now + idx * 0.15);
-          osc.stop(now + idx * 0.15 + 0.85);
-        });
-      } else {
-        // Quick subtle checkmark pop
         const osc = ctx.createOscillator();
         const gain = ctx.createGain();
         osc.type = 'sine';
-        osc.frequency.setValueAtTime(659.25, now);
+        osc.frequency.setValueAtTime(587.33, now); // D5
+        osc.frequency.exponentialRampToValueAtTime(880, now + 0.15); // A5
+
+        gain.gain.setValueAtTime(0.2, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.4);
+
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+
+        osc.start(now);
+        osc.stop(now + 0.45);
+      } else {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(659.25, now); // E5
         osc.frequency.exponentialRampToValueAtTime(987.77, now + 0.1);
 
         gain.gain.setValueAtTime(0.15, now);
@@ -79,8 +132,17 @@ class SoundManager {
     }
   }
 
-  public setAmbient(type: string, volume: number = 0.5) {
-    if (this.currentAmbient === type && this.ambientGain) {
+  public async setAmbient(type: string, volume: number = 0.5) {
+    this.currentVolume = volume;
+
+    // If unpausing same track
+    if (this.currentAmbient === type && this.isPausedState) {
+      this.resume();
+      return;
+    }
+
+    // If same sound and currently playing, just update volume
+    if (this.currentAmbient === type && !this.isPausedState) {
       this.setAmbientVolume(volume);
       return;
     }
@@ -88,12 +150,52 @@ class SoundManager {
     this.stopAmbient();
     if (type === 'none' || volume === 0) {
       this.currentAmbient = 'none';
+      this.isPausedState = false;
+      this.notify();
       return;
     }
 
+    this.currentAmbient = type;
+    this.isPausedState = false;
+
+    // Check if it's a custom cached music track (starts with custom-)
+    if (type.startsWith('custom-')) {
+      try {
+        const blob = await getTrackBlobFromCache(type);
+        if (!blob) {
+          console.warn('Custom track not found in cache:', type);
+          this.currentAmbient = 'none';
+          this.notify();
+          return;
+        }
+
+        const url = URL.createObjectURL(blob);
+        this.customAudioUrl = url;
+        const audio = new Audio(url);
+        audio.loop = true;
+        audio.volume = Math.max(0, Math.min(1, volume));
+        this.customAudioEl = audio;
+
+        audio.onended = () => {
+          this.notify();
+        };
+        audio.onloadedmetadata = () => {
+          this.notify();
+        };
+
+        await audio.play();
+        this.startProgressTracker();
+        this.notify();
+      } catch (err) {
+        console.error('Failed to play custom cached audio:', err);
+        this.notify();
+      }
+      return;
+    }
+
+    // Built-in synthesized soundscapes
     try {
       const ctx = this.initContext();
-      this.currentAmbient = type;
 
       const masterGain = ctx.createGain();
       masterGain.gain.setValueAtTime(Math.max(0, Math.min(1, volume * 0.4)), ctx.currentTime);
@@ -101,7 +203,6 @@ class SoundManager {
       this.ambientGain = masterGain;
 
       if (type === 'rain') {
-        // Pink noise with gentle low-pass modulation
         const bufferSize = 2 * ctx.sampleRate;
         const noiseBuffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
         const output = noiseBuffer.getChannelData(0);
@@ -132,7 +233,6 @@ class SoundManager {
 
         this.activeNodes.push(whiteNoise, filter);
       } else if (type === 'alpha') {
-        // Binaural 10Hz Focus Beat (200Hz in left ear, 210Hz in right ear)
         const oscLeft = ctx.createOscillator();
         const oscRight = ctx.createOscillator();
         const merger = ctx.createChannelMerger(2);
@@ -151,7 +251,6 @@ class SoundManager {
         oscRight.start();
         this.activeNodes.push(oscLeft, oscRight, merger);
       } else if (type === 'whitenoise' || type === 'forest' || type === 'waves') {
-        // Smooth soothing ambient noise with resonance
         const bufferSize = 2 * ctx.sampleRate;
         const noiseBuffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
         const output = noiseBuffer.getChannelData(0);
@@ -173,18 +272,97 @@ class SoundManager {
 
         this.activeNodes.push(noise, filter);
       }
+      this.notify();
     } catch {
-      // Ignore background audio synthesis error
+      this.notify();
+    }
+  }
+
+  /**
+   * Pause current playback preserving the audio timeline position.
+   */
+  public pause() {
+    if (this.currentAmbient === 'none') return;
+
+    this.isPausedState = true;
+    if (this.customAudioEl) {
+      this.customAudioEl.pause();
+    }
+    if (this.ambientGain && this.ctx) {
+      this.ambientGain.gain.setValueAtTime(0.0001, this.ctx.currentTime);
+    }
+    this.stopProgressTracker();
+    this.notify();
+  }
+
+  /**
+   * Resume playback from the paused position.
+   */
+  public async resume() {
+    if (this.currentAmbient === 'none') return;
+
+    this.isPausedState = false;
+    if (this.customAudioEl) {
+      try {
+        await this.customAudioEl.play();
+        this.startProgressTracker();
+      } catch (err) {
+        console.error('Failed to resume audio:', err);
+      }
+    }
+    if (this.ambientGain && this.ctx) {
+      this.ambientGain.gain.setValueAtTime(Math.max(0, Math.min(1, this.currentVolume * 0.4)), this.ctx.currentTime);
+    }
+    this.notify();
+  }
+
+  /**
+   * Seek to a specific timestamp in seconds (for cached audio tracks).
+   */
+  public seek(seconds: number) {
+    if (this.customAudioEl && !isNaN(this.customAudioEl.duration)) {
+      const targetTime = Math.max(0, Math.min(this.customAudioEl.duration, seconds));
+      this.customAudioEl.currentTime = targetTime;
+      this.notify();
     }
   }
 
   public setAmbientVolume(volume: number) {
-    if (this.ambientGain && this.ctx) {
+    this.currentVolume = volume;
+    if (this.customAudioEl) {
+      this.customAudioEl.volume = Math.max(0, Math.min(1, volume));
+    }
+    if (this.ambientGain && this.ctx && !this.isPausedState) {
       this.ambientGain.gain.setValueAtTime(Math.max(0, Math.min(1, volume * 0.4)), this.ctx.currentTime);
     }
+    this.notify();
   }
 
+  /**
+   * Stop playback completely and reset timeline to 0 (so next play starts from scratch).
+   */
   public stopAmbient() {
+    this.stopProgressTracker();
+    this.isPausedState = false;
+
+    // Reset and stop custom HTML5 audio element
+    if (this.customAudioEl) {
+      try {
+        this.customAudioEl.pause();
+        this.customAudioEl.currentTime = 0; // Rewind to start
+        this.customAudioEl.src = '';
+      } catch {
+        // ignore
+      }
+      this.customAudioEl = null;
+    }
+
+    if (this.customAudioUrl) {
+      URL.revokeObjectURL(this.customAudioUrl);
+      this.customAudioUrl = null;
+    }
+
+    // Stop synthesized Web Audio nodes
     this.activeNodes.forEach((node) => {
       if (typeof node === 'object' && 'stop' in node) {
         try {
@@ -197,6 +375,7 @@ class SoundManager {
     this.activeNodes = [];
     this.ambientGain = null;
     this.currentAmbient = 'none';
+    this.notify();
   }
 }
 

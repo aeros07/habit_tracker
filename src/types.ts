@@ -65,6 +65,16 @@ export interface Achievement {
   unlockedAt?: string;
 }
 
+export interface CachedTrack {
+  id: string;
+  name: string;
+  size: number;
+  type: string;
+  blob?: Blob;
+  duration?: number;
+  createdAt: string;
+}
+
 export interface UserProfile {
   name: string;
   level: number;
@@ -74,7 +84,7 @@ export interface UserProfile {
   totalTasksCompleted: number;
   streakDays: number;
   soundEnabled: boolean;
-  ambientSound: 'none' | 'rain' | 'whitenoise' | 'alpha' | 'forest' | 'waves';
+  ambientSound: string; // 'none' | 'rain' | 'whitenoise' | 'alpha' | 'forest' | 'waves' | custom ID
   ambientVolume: number;
 }
 
@@ -112,3 +122,16 @@ export interface ChatMessage {
   content: string;
   timestamp: string;
 }
+
+export interface AuthUser {
+  id: string;
+  name: string;
+  email: string;
+  avatar: string;
+  focusGoal?: string;
+  role?: 'user' | 'pro' | 'admin';
+  createdAt: string;
+}
+
+export type AppView = 'landing' | 'auth' | 'app';
+export type AuthMode = 'login' | 'register' | 'forgot';

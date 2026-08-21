@@ -35,7 +35,9 @@ export const HabitCard: React.FC<HabitCardProps> = ({
   const todayStr = getTodayString();
   const isDoneToday = habit.completedDates.includes(todayStr);
 
-  const handleToggle = (dateStr: string, isTodayClick: boolean) => {
+  const handleToggle = (dateStr: string, isTodayClick: boolean, isFuture: boolean) => {
+    if (isFuture) return; // Prevent checking future dates
+
     const willBeCompleted = !habit.completedDates.includes(dateStr);
     if (willBeCompleted) {
       soundManager.playChime('success');
@@ -230,13 +232,16 @@ export const HabitCard: React.FC<HabitCardProps> = ({
           {weekDates.map((day) => {
             const isCompleted = habit.completedDates.includes(day.dateStr);
             const isToday = day.isToday;
+            const isFuture = day.isFuture;
 
             return (
               <div key={day.dateStr} className="flex-1 flex flex-col items-center">
                 <span className={`text-[10px] font-semibold mb-1 ${
                   isToday 
                     ? 'text-indigo-600 dark:text-indigo-400 font-extrabold' 
-                    : 'text-slate-400 dark:text-slate-500'
+                    : isFuture
+                      ? 'text-slate-300 dark:text-slate-600'
+                      : 'text-slate-400 dark:text-slate-500'
                 }`}>
                   {day.dayName}
                 </span>
@@ -244,14 +249,21 @@ export const HabitCard: React.FC<HabitCardProps> = ({
                 <button
                   type="button"
                   id={`habit-${habit.id}-day-${day.dateStr}`}
-                  onClick={() => handleToggle(day.dateStr, isToday)}
-                  title={`${day.dayName}, ${day.dayNumber} - Klik untuk ${isCompleted ? 'batalkan' : 'tandai selesai'}`}
+                  disabled={isFuture}
+                  onClick={() => handleToggle(day.dateStr, isToday, isFuture)}
+                  title={
+                    isFuture
+                      ? `${day.dayName}, ${day.dayNumber} - Belum dapat dicentang (Hari belum tiba)`
+                      : `${day.dayName}, ${day.dayNumber} - Klik untuk ${isCompleted ? 'batalkan' : 'tandai selesai'}`
+                  }
                   className={`w-8 h-8 sm:w-9 sm:h-9 rounded-xl flex items-center justify-center transition-all duration-200 ${
                     isCompleted
-                      ? 'text-white font-bold shadow-xs scale-100 hover:scale-105'
+                      ? 'text-white font-bold shadow-xs scale-100 hover:scale-105 cursor-pointer'
                       : isToday
-                        ? 'border-2 border-dashed border-indigo-400 dark:border-indigo-500 bg-indigo-50/50 dark:bg-indigo-950/30 text-indigo-600 dark:text-indigo-400 hover:bg-indigo-100/60'
-                        : 'bg-slate-100 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700/60 text-slate-400 hover:bg-slate-200 dark:hover:bg-slate-700'
+                        ? 'border-2 border-dashed border-indigo-400 dark:border-indigo-500 bg-indigo-50/50 dark:bg-indigo-950/30 text-indigo-600 dark:text-indigo-400 hover:bg-indigo-100/60 cursor-pointer'
+                        : isFuture
+                          ? 'bg-slate-50/60 dark:bg-slate-900/40 border border-dashed border-slate-200/80 dark:border-slate-800 text-slate-300 dark:text-slate-600 cursor-not-allowed opacity-60'
+                          : 'bg-slate-100 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700/60 text-slate-400 hover:bg-slate-200 dark:hover:bg-slate-700 cursor-pointer'
                   }`}
                   style={isCompleted ? { backgroundColor: habit.color } : {}}
                 >

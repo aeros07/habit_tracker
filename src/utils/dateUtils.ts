@@ -28,7 +28,7 @@ export function getShortDayNameIndo(dayIndex: number): string {
   return days[dayIndex % 7];
 }
 
-export function getCurrentWeekDates(): { dateStr: string; dayName: string; isToday: boolean; dayNumber: number }[] {
+export function getCurrentWeekDates(): { dateStr: string; dayName: string; isToday: boolean; isFuture: boolean; dayNumber: number }[] {
   const today = new Date();
   const currentDayOfWeek = today.getDay(); // 0 is Sunday
   // Adjust so Monday is first (0) and Sunday is last (6)
@@ -37,6 +37,7 @@ export function getCurrentWeekDates(): { dateStr: string; dayName: string; isTod
   const monday = new Date(today);
   monday.setDate(today.getDate() + mondayOffset);
 
+  const todayStr = getTodayString();
   const week = [];
   for (let i = 0; i < 7; i++) {
     const d = new Date(monday);
@@ -50,7 +51,8 @@ export function getCurrentWeekDates(): { dateStr: string; dayName: string; isTod
     week.push({
       dateStr,
       dayName: dayNames[i],
-      isToday: dateStr === getTodayString(),
+      isToday: dateStr === todayStr,
+      isFuture: dateStr > todayStr,
       dayNumber: d.getDate()
     });
   }
