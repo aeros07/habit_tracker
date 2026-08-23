@@ -8,13 +8,16 @@ import {
   Filter,
   BarChart3,
   Lightbulb,
-  Layers
+  Layers,
+  GripVertical,
+  Move
 } from 'lucide-react';
 import { Habit, HabitCategory, TimeOfDay } from '../../types';
 import { HabitCard } from './HabitCard';
 import { HabitModal } from './HabitModal';
 import { HABIT_CATEGORIES } from '../../data/initialData';
 import { getTodayString, getPast30Days, formatDateIndo } from '../../utils/dateUtils';
+import { soundManager } from '../../utils/audio';
 
 interface HabitListProps {
   habits: Habit[];
@@ -23,6 +26,7 @@ interface HabitListProps {
   onEditHabit: (habit: Habit) => void;
   onDeleteHabit: (habitId: string) => void;
   onOpenAICoach: () => void;
+  onReorderHabits?: (reorderedHabits: Habit[]) => void;
 }
 
 export const HabitList: React.FC<HabitListProps> = ({
@@ -31,13 +35,18 @@ export const HabitList: React.FC<HabitListProps> = ({
   onAddHabit,
   onEditHabit,
   onDeleteHabit,
-  onOpenAICoach
+  onOpenAICoach,
+  onReorderHabits
 }) => {
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
   const [selectedTime, setSelectedTime] = useState<string>('all');
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingHabit, setEditingHabit] = useState<Habit | null>(null);
   const [showHeatmap, setShowHeatmap] = useState(false);
+  
+  // Drag & Drop State
+  const [draggedHabitId, setDraggedHabitId] = useState<string | null>(null);
+  const [dragOverHabitId, setDragOverHabitId] = useState<string | null>(null);
 
   const todayStr = getTodayString();
   const past30Days = getPast30Days();
@@ -74,6 +83,68 @@ export const HabitList: React.FC<HabitListProps> = ({
     } else {
       onAddHabit(data);
     }
+  };
+
+  // Reordering handlers
+  const handleDragStart = (e: React.DragEvent, habitId: string) => {
+    e.dataTransfer.setData('text/plain', habitId);
+    e.dataTransfer.effectAllowed = 'move';
+    setDraggedHabitId(habitId);
+  };
+
+  const handleDragOver = (e: React.DragEvent, habitId: string) => {
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'move';
+    if (dragOverHabitId !== habitId) {
+      setDragOverHabitId(habitId);
+    }
+  };
+
+  const handleDragLeave = (habitId: string) => {
+    if (dragOverHabitId === habitId) {
+      setDragOverHabitId(null);
+    }
+  };
+
+  const handleDrop = (e: React.DragEvent, targetHabitId: string) => {
+    e.preventDefault();
+    const sourceId = draggedHabitId || e.dataTransfer.getData('text/plain');
+    
+    if (sourceId && sourceId !== targetHabitId && onReorderHabits) {
+      const sourceIndex = habits.findIndex(h => h.id === sourceId);
+      const targetIndex = habits.findIndex(h => h.id === targetHabitId);
+
+      if (sourceIndex !== -1 && targetIndex !== -1) {
+        const newHabits = [...habits];
+        const [movedItem] = newHabits.splice(sourceIndex, 1);
+        newHabits.splice(targetIndex, 0, movedItem);
+        onReorderHabits(newHabits);
+        soundManager.playChime('click');
+      }
+    }
+
+    setDraggedHabitId(null);
+    setDragOverHabitId(null);
+  };
+
+  const handleDragEnd = () => {
+    setDraggedHabitId(null);
+    setDragOverHabitId(null);
+  };
+
+  const handleMoveHabit = (habitId: string, direction: 'up' | 'down') => {
+    if (!onReorderHabits) return;
+    const currentIndex = habits.findIndex(h => h.id === habitId);
+    if (currentIndex === -1) return;
+
+    const targetIndex = direction === 'up' ? currentIndex - 1 : currentIndex + 1;
+    if (targetIndex < 0 || targetIndex >= habits.length) return;
+
+    const newHabits = [...habits];
+    const [movedItem] = newHabits.splice(currentIndex, 1);
+    newHabits.splice(targetIndex, 0, movedItem);
+    onReorderHabits(newHabits);
+    soundManager.playChime('click');
   };
 
   // Preset starter templates
@@ -301,16 +372,39 @@ export const HabitList: React.FC<HabitListProps> = ({
         </div>
       )}
 
+      {/* Drag & Drop Hint if multiple habits */}
+      {filteredHabits.length > 1 && (
+        <div className="flex items-center justify-between text-[11px] text-slate-400 dark:text-slate-500 px-1">
+          <div className="flex items-center gap-1.5">
+            <Move className="w-3.5 h-3.5 text-indigo-500" />
+            <span>💡 <strong>Tip:</strong> Tahan & geser ikon <strong>⠿</strong> pada kartu untuk mengatur urutan sesuka Anda.</span>
+          </div>
+          <span className="hidden sm:inline">Urutan tersimpan otomatis</span>
+        </div>
+      )}
+
       {/* Habit Cards Grid */}
       {filteredHabits.length > 0 ? (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-5">
-          {filteredHabits.map((habit) => (
+          {filteredHabits.map((habit, index) => (
             <HabitCard
               key={habit.id}
               habit={habit}
               onToggleDate={onToggleDate}
               onEdit={handleOpenEdit}
               onDelete={onDeleteHabit}
+              isDraggable={true}
+              isDragging={draggedHabitId === habit.id}
+              isDragOver={dragOverHabitId === habit.id && draggedHabitId !== habit.id}
+              onDragStart={(e) => handleDragStart(e, habit.id)}
+              onDragOver={(e) => handleDragOver(e, habit.id)}
+              onDragLeave={() => handleDragLeave(habit.id)}
+              onDrop={(e) => handleDrop(e, habit.id)}
+              onDragEnd={handleDragEnd}
+              onMoveUp={() => handleMoveHabit(habit.id, 'up')}
+              onMoveDown={() => handleMoveHabit(habit.id, 'down')}
+              canMoveUp={index > 0}
+              canMoveDown={index < filteredHabits.length - 1}
             />
           ))}
         </div>

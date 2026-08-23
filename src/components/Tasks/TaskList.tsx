@@ -17,7 +17,11 @@ import {
   ChevronDown,
   ChevronUp,
   Flame,
-  AlertCircle
+  AlertCircle,
+  GripVertical,
+  Move,
+  ArrowUp,
+  ArrowDown
 } from 'lucide-react';
 import { Task, Priority } from '../../types';
 import { TaskModal } from './TaskModal';
@@ -35,6 +39,7 @@ interface TaskListProps {
   onToggleTask: (taskId: string) => void;
   onToggleSubtask: (taskId: string, subtaskId: string) => void;
   onStartFocus: (task: Task) => void;
+  onReorderTasks?: (reorderedTasks: Task[]) => void;
 }
 
 export const TaskList: React.FC<TaskListProps> = ({
@@ -45,7 +50,8 @@ export const TaskList: React.FC<TaskListProps> = ({
   onDeleteTask,
   onToggleTask,
   onToggleSubtask,
-  onStartFocus
+  onStartFocus,
+  onReorderTasks
 }) => {
   const [viewMode, setViewMode] = useState<'list' | 'matrix'>('list');
   const [activeFilter, setActiveFilter] = useState<'today' | 'all' | 'pending' | 'completed'>('today');
@@ -55,6 +61,11 @@ export const TaskList: React.FC<TaskListProps> = ({
   const [isAIDecomposerOpen, setIsAIDecomposerOpen] = useState(false);
   const [editingTask, setEditingTask] = useState<Task | null>(null);
   const [expandedTasks, setExpandedTasks] = useState<string[]>([]);
+
+  // Drag and Drop States
+  const [draggedTaskId, setDraggedTaskId] = useState<string | null>(null);
+  const [dragOverTaskId, setDragOverTaskId] = useState<string | null>(null);
+  const [dragOverQuadrant, setDragOverQuadrant] = useState<Priority | null>(null);
 
   const todayStr = getTodayString();
 
@@ -75,6 +86,85 @@ export const TaskList: React.FC<TaskListProps> = ({
     setExpandedTasks(prev => 
       prev.includes(taskId) ? prev.filter(id => id !== taskId) : [...prev, taskId]
     );
+  };
+
+  // Reorder Handlers for List View
+  const handleDragStart = (e: React.DragEvent, taskId: string) => {
+    e.dataTransfer.setData('text/plain', taskId);
+    e.dataTransfer.effectAllowed = 'move';
+    setDraggedTaskId(taskId);
+  };
+
+  const handleDragOver = (e: React.DragEvent, taskId: string) => {
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'move';
+    if (dragOverTaskId !== taskId) {
+      setDragOverTaskId(taskId);
+    }
+  };
+
+  const handleDragLeave = (taskId: string) => {
+    if (dragOverTaskId === taskId) {
+      setDragOverTaskId(null);
+    }
+  };
+
+  const handleDrop = (e: React.DragEvent, targetTaskId: string) => {
+    e.preventDefault();
+    const sourceId = draggedTaskId || e.dataTransfer.getData('text/plain');
+
+    if (sourceId && sourceId !== targetTaskId && onReorderTasks) {
+      const sourceIndex = tasks.findIndex(t => t.id === sourceId);
+      const targetIndex = tasks.findIndex(t => t.id === targetTaskId);
+
+      if (sourceIndex !== -1 && targetIndex !== -1) {
+        const newTasks = [...tasks];
+        const [movedItem] = newTasks.splice(sourceIndex, 1);
+        newTasks.splice(targetIndex, 0, movedItem);
+        onReorderTasks(newTasks);
+        soundManager.playChime('click');
+      }
+    }
+
+    setDraggedTaskId(null);
+    setDragOverTaskId(null);
+  };
+
+  const handleDragEnd = () => {
+    setDraggedTaskId(null);
+    setDragOverTaskId(null);
+    setDragOverQuadrant(null);
+  };
+
+  const handleMoveTask = (taskId: string, direction: 'up' | 'down') => {
+    if (!onReorderTasks) return;
+    const currentIndex = tasks.findIndex(t => t.id === taskId);
+    if (currentIndex === -1) return;
+
+    const targetIndex = direction === 'up' ? currentIndex - 1 : currentIndex + 1;
+    if (targetIndex < 0 || targetIndex >= tasks.length) return;
+
+    const newTasks = [...tasks];
+    const [movedItem] = newTasks.splice(currentIndex, 1);
+    newTasks.splice(targetIndex, 0, movedItem);
+    onReorderTasks(newTasks);
+    soundManager.playChime('click');
+  };
+
+  // Matrix Drag & Drop Handler
+  const handleMatrixQuadrantDrop = (e: React.DragEvent, targetPriority: Priority) => {
+    e.preventDefault();
+    const sourceId = draggedTaskId || e.dataTransfer.getData('text/plain');
+    if (!sourceId) return;
+
+    const taskToUpdate = tasks.find(t => t.id === sourceId);
+    if (taskToUpdate && taskToUpdate.priority !== targetPriority) {
+      onEditTask({ ...taskToUpdate, priority: targetPriority });
+      soundManager.playChime('success');
+    }
+
+    setDraggedTaskId(null);
+    setDragOverQuadrant(null);
   };
 
   const filteredTasks = tasks.filter(t => {
@@ -246,26 +336,58 @@ export const TaskList: React.FC<TaskListProps> = ({
       {/* Main Task Display: List or Matrix */}
       {viewMode === 'list' ? (
         <div className="space-y-3">
+          {/* Reorder Hint */}
+          {filteredTasks.length > 1 && (
+            <div className="flex items-center justify-between text-[11px] text-slate-400 dark:text-slate-500 px-1">
+              <div className="flex items-center gap-1.5">
+                <Move className="w-3.5 h-3.5 text-indigo-500" />
+                <span>💡 <strong>Tip:</strong> Tahan & geser ikon <strong>⠿</strong> untuk mengatur urutan prioritas tugas Anda.</span>
+              </div>
+              <span className="hidden sm:inline">Urutan tersimpan otomatis</span>
+            </div>
+          )}
+
           {filteredTasks.length > 0 ? (
-            filteredTasks.map((task) => {
+            filteredTasks.map((task, index) => {
               const isExpanded = expandedTasks.includes(task.id);
               const subtasksDone = task.subtasks?.filter(s => s.completed).length || 0;
               const subtasksTotal = task.subtasks?.length || 0;
+              const isDragging = draggedTaskId === task.id;
+              const isDragOver = dragOverTaskId === task.id && draggedTaskId !== task.id;
 
               return (
                 <div
                   key={task.id}
                   id={`task-item-${task.id}`}
+                  draggable={true}
+                  onDragStart={(e) => handleDragStart(e, task.id)}
+                  onDragOver={(e) => handleDragOver(e, task.id)}
+                  onDragLeave={() => handleDragLeave(task.id)}
+                  onDrop={(e) => handleDrop(e, task.id)}
+                  onDragEnd={handleDragEnd}
                   className={`bg-white dark:bg-slate-900 rounded-2xl p-4 sm:p-5 border transition-all duration-200 shadow-xs hover:shadow-md ${
-                    task.completed
-                      ? 'border-slate-200 dark:border-slate-800 opacity-60 bg-slate-50/50 dark:bg-slate-900/40'
-                      : 'border-slate-200 dark:border-slate-800'
+                    isDragging
+                      ? 'opacity-40 scale-[0.98] border-dashed border-indigo-400 dark:border-indigo-600 ring-2 ring-indigo-400/40 bg-indigo-50/20'
+                      : isDragOver
+                        ? 'border-indigo-500 dark:border-indigo-400 ring-4 ring-indigo-500/20 bg-indigo-50/40 dark:bg-indigo-950/30 -translate-y-0.5'
+                        : task.completed
+                          ? 'border-slate-200 dark:border-slate-800 opacity-60 bg-slate-50/50 dark:bg-slate-900/40'
+                          : 'border-slate-200 dark:border-slate-800'
                   }`}
                 >
                   <div className="flex items-start justify-between gap-3">
                     
-                    {/* Left: Checkbox + Content */}
-                    <div className="flex items-start gap-3 flex-1 min-w-0">
+                    {/* Left: Drag Handle + Checkbox + Content */}
+                    <div className="flex items-start gap-2.5 sm:gap-3 flex-1 min-w-0">
+                      
+                      {/* Drag Handle */}
+                      <div 
+                        className="p-1 mt-0.5 rounded-lg text-slate-300 dark:text-slate-600 hover:text-slate-500 dark:hover:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-grab active:cursor-grabbing transition-colors shrink-0"
+                        title="Tarik & Geser untuk mengubah urutan tugas"
+                      >
+                        <GripVertical className="w-4 h-4" />
+                      </div>
+
                       <button
                         type="button"
                         onClick={() => handleToggleTaskWithSound(task.id, task.completed)}
@@ -329,7 +451,30 @@ export const TaskList: React.FC<TaskListProps> = ({
                     </div>
 
                     {/* Right: Focus button & actions */}
-                    <div className="flex items-center gap-1.5 shrink-0">
+                    <div className="flex items-center gap-1 shrink-0">
+                      
+                      {/* Move Up / Down Buttons */}
+                      <div className="hidden sm:flex items-center">
+                        <button
+                          type="button"
+                          disabled={index === 0}
+                          onClick={() => handleMoveTask(task.id, 'up')}
+                          className="p-1 rounded-md text-slate-300 hover:text-indigo-600 dark:text-slate-600 dark:hover:text-indigo-400 disabled:opacity-20 disabled:hover:text-slate-300"
+                          title="Pindah ke Atas"
+                        >
+                          <ArrowUp className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          disabled={index === filteredTasks.length - 1}
+                          onClick={() => handleMoveTask(task.id, 'down')}
+                          className="p-1 rounded-md text-slate-300 hover:text-indigo-600 dark:text-slate-600 dark:hover:text-indigo-400 disabled:opacity-20 disabled:hover:text-slate-300"
+                          title="Pindah ke Bawah"
+                        >
+                          <ArrowDown className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+
                       {!task.completed && (
                         <button
                           type="button"
@@ -355,6 +500,7 @@ export const TaskList: React.FC<TaskListProps> = ({
                       <button
                         onClick={() => { setEditingTask(task); setIsTaskModalOpen(true); }}
                         className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
+                        title="Edit Tugas"
                       >
                         <Edit3 className="w-4 h-4" />
                       </button>
@@ -362,6 +508,7 @@ export const TaskList: React.FC<TaskListProps> = ({
                       <button
                         onClick={() => onDeleteTask(task.id)}
                         className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40"
+                        title="Hapus Tugas"
                       >
                         <Trash2 className="w-4 h-4" />
                       </button>
@@ -411,120 +558,174 @@ export const TaskList: React.FC<TaskListProps> = ({
           )}
         </div>
       ) : (
-        /* Eisenhower Matrix 4 Quadrants View */
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          
-          {/* Quadrant 1: Urgent & Important (High Priority) */}
-          <div className="bg-rose-50/40 dark:bg-rose-950/20 border border-rose-200 dark:border-rose-900/60 rounded-3xl p-5 space-y-3">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <span className="w-3 h-3 rounded-full bg-rose-500" />
-                <h3 className="font-heading font-bold text-sm text-rose-900 dark:text-rose-200">
-                  1. Mendesak & Penting (Kerjakan Segera)
-                </h3>
-              </div>
-              <span className="text-xs font-bold text-rose-600 dark:text-rose-400">
-                {tasks.filter(t => !t.completed && t.priority === 'high').length} Tugas
-              </span>
-            </div>
+        /* Eisenhower Matrix 4 Quadrants View with Drag & Drop between Priority Zones */
+        <div className="space-y-4">
+          <div className="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400 px-1">
+            <Move className="w-3.5 h-3.5 text-indigo-500" />
+            <span>Geser kartu tugas ke kuadran lain untuk mengubah level prioritasnya secara langsung.</span>
+          </div>
 
-            <div className="space-y-2">
-              {tasks.filter(t => !t.completed && t.priority === 'high').map(t => (
-                <div key={t.id} className="p-3 bg-white dark:bg-slate-900 rounded-xl border border-rose-100 dark:border-rose-900/40 shadow-2xs flex items-center justify-between">
-                  <div className="flex items-center gap-2 min-w-0">
-                    <button onClick={() => handleToggleTaskWithSound(t.id, t.completed)} className="w-5 h-5 rounded border border-slate-300 dark:border-slate-600 shrink-0" />
-                    <span className="text-xs font-bold text-slate-800 dark:text-slate-200 truncate">{t.title}</span>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {/* Quadrant 1: Urgent & Important (High Priority) */}
+            <div 
+              onDragOver={(e) => { e.preventDefault(); setDragOverQuadrant('high'); }}
+              onDragLeave={() => setDragOverQuadrant(null)}
+              onDrop={(e) => handleMatrixQuadrantDrop(e, 'high')}
+              className={`bg-rose-50/40 dark:bg-rose-950/20 border rounded-3xl p-5 space-y-3 transition-all ${
+                dragOverQuadrant === 'high'
+                  ? 'border-rose-500 ring-4 ring-rose-500/20 bg-rose-100/60 dark:bg-rose-900/40 scale-[1.01]'
+                  : 'border-rose-200 dark:border-rose-900/60'
+              }`}
+            >
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <span className="w-3 h-3 rounded-full bg-rose-500" />
+                  <h3 className="font-heading font-bold text-sm text-rose-900 dark:text-rose-200">
+                    1. Mendesak & Penting (Kerjakan Segera)
+                  </h3>
+                </div>
+                <span className="text-xs font-bold text-rose-600 dark:text-rose-400">
+                  {tasks.filter(t => !t.completed && t.priority === 'high').length} Tugas
+                </span>
+              </div>
+
+              <div className="space-y-2 min-h-[80px]">
+                {tasks.filter(t => !t.completed && t.priority === 'high').map(t => (
+                  <div 
+                    key={t.id} 
+                    draggable={true}
+                    onDragStart={(e) => handleDragStart(e, t.id)}
+                    onDragEnd={handleDragEnd}
+                    className="p-3 bg-white dark:bg-slate-900 rounded-xl border border-rose-100 dark:border-rose-900/40 shadow-2xs flex items-center justify-between cursor-grab active:cursor-grabbing hover:shadow-sm"
+                  >
+                    <div className="flex items-center gap-2 min-w-0">
+                      <GripVertical className="w-3.5 h-3.5 text-slate-300 dark:text-slate-600 shrink-0" />
+                      <button onClick={() => handleToggleTaskWithSound(t.id, t.completed)} className="w-5 h-5 rounded border border-slate-300 dark:border-slate-600 shrink-0" />
+                      <span className="text-xs font-bold text-slate-800 dark:text-slate-200 truncate">{t.title}</span>
+                    </div>
+                    <button onClick={() => onStartFocus(t)} className="p-1.5 rounded-lg bg-amber-100 dark:bg-amber-950 text-amber-700 dark:text-amber-300 text-xs font-bold">
+                      <Play className="w-3 h-3 fill-current" />
+                    </button>
                   </div>
-                  <button onClick={() => onStartFocus(t)} className="p-1.5 rounded-lg bg-amber-100 dark:bg-amber-950 text-amber-700 dark:text-amber-300 text-xs font-bold">
-                    <Play className="w-3 h-3 fill-current" />
-                  </button>
-                </div>
-              ))}
-            </div>
-          </div>
-
-          {/* Quadrant 2: Important, Not Urgent (Medium Priority) */}
-          <div className="bg-amber-50/40 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-900/60 rounded-3xl p-5 space-y-3">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <span className="w-3 h-3 rounded-full bg-amber-500" />
-                <h3 className="font-heading font-bold text-sm text-amber-900 dark:text-amber-200">
-                  2. Penting, Tidak Mendesak (Jadwalkan)
-                </h3>
+                ))}
               </div>
-              <span className="text-xs font-bold text-amber-600 dark:text-amber-400">
-                {tasks.filter(t => !t.completed && t.priority === 'medium').length} Tugas
-              </span>
             </div>
 
-            <div className="space-y-2">
-              {tasks.filter(t => !t.completed && t.priority === 'medium').map(t => (
-                <div key={t.id} className="p-3 bg-white dark:bg-slate-900 rounded-xl border border-amber-100 dark:border-amber-900/40 shadow-2xs flex items-center justify-between">
-                  <div className="flex items-center gap-2 min-w-0">
-                    <button onClick={() => handleToggleTaskWithSound(t.id, t.completed)} className="w-5 h-5 rounded border border-slate-300 dark:border-slate-600 shrink-0" />
-                    <span className="text-xs font-bold text-slate-800 dark:text-slate-200 truncate">{t.title}</span>
+            {/* Quadrant 2: Important, Not Urgent (Medium Priority) */}
+            <div 
+              onDragOver={(e) => { e.preventDefault(); setDragOverQuadrant('medium'); }}
+              onDragLeave={() => setDragOverQuadrant(null)}
+              onDrop={(e) => handleMatrixQuadrantDrop(e, 'medium')}
+              className={`bg-amber-50/40 dark:bg-amber-950/20 border rounded-3xl p-5 space-y-3 transition-all ${
+                dragOverQuadrant === 'medium'
+                  ? 'border-amber-500 ring-4 ring-amber-500/20 bg-amber-100/60 dark:bg-amber-900/40 scale-[1.01]'
+                  : 'border-amber-200 dark:border-amber-900/60'
+              }`}
+            >
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <span className="w-3 h-3 rounded-full bg-amber-500" />
+                  <h3 className="font-heading font-bold text-sm text-amber-900 dark:text-amber-200">
+                    2. Penting, Tidak Mendesak (Jadwalkan)
+                  </h3>
+                </div>
+                <span className="text-xs font-bold text-amber-600 dark:text-amber-400">
+                  {tasks.filter(t => !t.completed && t.priority === 'medium').length} Tugas
+                </span>
+              </div>
+
+              <div className="space-y-2 min-h-[80px]">
+                {tasks.filter(t => !t.completed && t.priority === 'medium').map(t => (
+                  <div 
+                    key={t.id} 
+                    draggable={true}
+                    onDragStart={(e) => handleDragStart(e, t.id)}
+                    onDragEnd={handleDragEnd}
+                    className="p-3 bg-white dark:bg-slate-900 rounded-xl border border-amber-100 dark:border-amber-900/40 shadow-2xs flex items-center justify-between cursor-grab active:cursor-grabbing hover:shadow-sm"
+                  >
+                    <div className="flex items-center gap-2 min-w-0">
+                      <GripVertical className="w-3.5 h-3.5 text-slate-300 dark:text-slate-600 shrink-0" />
+                      <button onClick={() => handleToggleTaskWithSound(t.id, t.completed)} className="w-5 h-5 rounded border border-slate-300 dark:border-slate-600 shrink-0" />
+                      <span className="text-xs font-bold text-slate-800 dark:text-slate-200 truncate">{t.title}</span>
+                    </div>
+                    <button onClick={() => onStartFocus(t)} className="p-1.5 rounded-lg bg-amber-100 dark:bg-amber-950 text-amber-700 dark:text-amber-300 text-xs font-bold">
+                      <Play className="w-3 h-3 fill-current" />
+                    </button>
                   </div>
-                  <button onClick={() => onStartFocus(t)} className="p-1.5 rounded-lg bg-amber-100 dark:bg-amber-950 text-amber-700 dark:text-amber-300 text-xs font-bold">
-                    <Play className="w-3 h-3 fill-current" />
-                  </button>
-                </div>
-              ))}
-            </div>
-          </div>
-
-          {/* Quadrant 3 & 4 */}
-          <div className="bg-emerald-50/40 dark:bg-emerald-950/20 border border-emerald-200 dark:border-emerald-900/60 rounded-3xl p-5 space-y-3">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <span className="w-3 h-3 rounded-full bg-emerald-500" />
-                <h3 className="font-heading font-bold text-sm text-emerald-900 dark:text-emerald-200">
-                  3. Rendah / Rutinitas Santai
-                </h3>
+                ))}
               </div>
-              <span className="text-xs font-bold text-emerald-600 dark:text-emerald-400">
-                {tasks.filter(t => !t.completed && t.priority === 'low').length} Tugas
-              </span>
             </div>
 
-            <div className="space-y-2">
-              {tasks.filter(t => !t.completed && t.priority === 'low').map(t => (
-                <div key={t.id} className="p-3 bg-white dark:bg-slate-900 rounded-xl border border-emerald-100 dark:border-emerald-900/40 shadow-2xs flex items-center justify-between">
-                  <div className="flex items-center gap-2 min-w-0">
-                    <button onClick={() => handleToggleTaskWithSound(t.id, t.completed)} className="w-5 h-5 rounded border border-slate-300 dark:border-slate-600 shrink-0" />
-                    <span className="text-xs font-bold text-slate-800 dark:text-slate-200 truncate">{t.title}</span>
+            {/* Quadrant 3: Low Priority */}
+            <div 
+              onDragOver={(e) => { e.preventDefault(); setDragOverQuadrant('low'); }}
+              onDragLeave={() => setDragOverQuadrant(null)}
+              onDrop={(e) => handleMatrixQuadrantDrop(e, 'low')}
+              className={`bg-emerald-50/40 dark:bg-emerald-950/20 border rounded-3xl p-5 space-y-3 transition-all ${
+                dragOverQuadrant === 'low'
+                  ? 'border-emerald-500 ring-4 ring-emerald-500/20 bg-emerald-100/60 dark:bg-emerald-900/40 scale-[1.01]'
+                  : 'border-emerald-200 dark:border-emerald-900/60'
+              }`}
+            >
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <span className="w-3 h-3 rounded-full bg-emerald-500" />
+                  <h3 className="font-heading font-bold text-sm text-emerald-900 dark:text-emerald-200">
+                    3. Rendah / Rutinitas Santai
+                  </h3>
+                </div>
+                <span className="text-xs font-bold text-emerald-600 dark:text-emerald-400">
+                  {tasks.filter(t => !t.completed && t.priority === 'low').length} Tugas
+                </span>
+              </div>
+
+              <div className="space-y-2 min-h-[80px]">
+                {tasks.filter(t => !t.completed && t.priority === 'low').map(t => (
+                  <div 
+                    key={t.id} 
+                    draggable={true}
+                    onDragStart={(e) => handleDragStart(e, t.id)}
+                    onDragEnd={handleDragEnd}
+                    className="p-3 bg-white dark:bg-slate-900 rounded-xl border border-emerald-100 dark:border-emerald-900/40 shadow-2xs flex items-center justify-between cursor-grab active:cursor-grabbing hover:shadow-sm"
+                  >
+                    <div className="flex items-center gap-2 min-w-0">
+                      <GripVertical className="w-3.5 h-3.5 text-slate-300 dark:text-slate-600 shrink-0" />
+                      <button onClick={() => handleToggleTaskWithSound(t.id, t.completed)} className="w-5 h-5 rounded border border-slate-300 dark:border-slate-600 shrink-0" />
+                      <span className="text-xs font-bold text-slate-800 dark:text-slate-200 truncate">{t.title}</span>
+                    </div>
+                    <button onClick={() => onStartFocus(t)} className="p-1.5 rounded-lg bg-amber-100 dark:bg-amber-950 text-amber-700 dark:text-amber-300 text-xs font-bold">
+                      <Play className="w-3 h-3 fill-current" />
+                    </button>
                   </div>
-                  <button onClick={() => onStartFocus(t)} className="p-1.5 rounded-lg bg-amber-100 dark:bg-amber-950 text-amber-700 dark:text-amber-300 text-xs font-bold">
-                    <Play className="w-3 h-3 fill-current" />
-                  </button>
-                </div>
-              ))}
-            </div>
-          </div>
-
-          {/* Quadrant 4: Selesai */}
-          <div className="bg-indigo-50/40 dark:bg-indigo-950/20 border border-indigo-200 dark:border-indigo-900/60 rounded-3xl p-5 space-y-3">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <span className="w-3 h-3 rounded-full bg-indigo-500" />
-                <h3 className="font-heading font-bold text-sm text-indigo-900 dark:text-indigo-200">
-                  4. Tugas Selesai (Arsip Kemenangan)
-                </h3>
+                ))}
               </div>
-              <span className="text-xs font-bold text-indigo-600 dark:text-indigo-400">
-                {tasks.filter(t => t.completed).length} Selesai
-              </span>
             </div>
 
-            <div className="space-y-2 max-h-48 overflow-y-auto">
-              {tasks.filter(t => t.completed).map(t => (
-                <div key={t.id} className="p-2.5 bg-white/70 dark:bg-slate-900/70 rounded-xl border border-slate-200 dark:border-slate-800 flex items-center justify-between opacity-60">
-                  <span className="text-xs line-through text-slate-500 truncate">{t.title}</span>
-                  <Check className="w-3.5 h-3.5 text-emerald-500" />
+            {/* Quadrant 4: Selesai */}
+            <div className="bg-indigo-50/40 dark:bg-indigo-950/20 border border-indigo-200 dark:border-indigo-900/60 rounded-3xl p-5 space-y-3">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <span className="w-3 h-3 rounded-full bg-indigo-500" />
+                  <h3 className="font-heading font-bold text-sm text-indigo-900 dark:text-indigo-200">
+                    4. Tugas Selesai (Arsip Kemenangan)
+                  </h3>
                 </div>
-              ))}
-            </div>
-          </div>
+                <span className="text-xs font-bold text-indigo-600 dark:text-indigo-400">
+                  {tasks.filter(t => t.completed).length} Selesai
+                </span>
+              </div>
 
+              <div className="space-y-2 max-h-48 overflow-y-auto">
+                {tasks.filter(t => t.completed).map(t => (
+                  <div key={t.id} className="p-2.5 bg-white/70 dark:bg-slate-900/70 rounded-xl border border-slate-200 dark:border-slate-800 flex items-center justify-between opacity-60">
+                    <span className="text-xs line-through text-slate-500 truncate">{t.title}</span>
+                    <Check className="w-3.5 h-3.5 text-emerald-500" />
+                  </div>
+                ))}
+              </div>
+            </div>
+
+          </div>
         </div>
       )}
 

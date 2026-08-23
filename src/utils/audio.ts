@@ -73,7 +73,7 @@ class SoundManager {
     }
   }
 
-  public playChime(type: 'success' | 'complete' | 'levelUp' = 'success') {
+  public playChime(type: 'success' | 'complete' | 'levelUp' | 'click' | 'pop' = 'success') {
     try {
       const ctx = this.initContext();
       const now = ctx.currentTime;
@@ -111,6 +111,21 @@ class SoundManager {
 
         osc.start(now);
         osc.stop(now + 0.45);
+      } else if (type === 'click' || type === 'pop') {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(800, now);
+        osc.frequency.exponentialRampToValueAtTime(400, now + 0.04);
+
+        gain.gain.setValueAtTime(0.08, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.05);
+
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+
+        osc.start(now);
+        osc.stop(now + 0.06);
       } else {
         const osc = ctx.createOscillator();
         const gain = ctx.createGain();

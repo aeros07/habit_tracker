@@ -8,7 +8,10 @@ import {
   Edit3, 
   HelpCircle,
   Sparkles,
-  Award
+  Award,
+  GripVertical,
+  ArrowUp,
+  ArrowDown
 } from 'lucide-react';
 import { Habit } from '../../types';
 import { getCurrentWeekDates, getTodayString } from '../../utils/dateUtils';
@@ -21,6 +24,19 @@ interface HabitCardProps {
   onToggleDate: (habitId: string, dateStr: string) => void;
   onEdit: (habit: Habit) => void;
   onDelete: (habitId: string) => void;
+  isDraggable?: boolean;
+  isDragging?: boolean;
+  isDragOver?: boolean;
+  onDragStart?: (e: React.DragEvent) => void;
+  onDragOver?: (e: React.DragEvent) => void;
+  onDragEnter?: (e: React.DragEvent) => void;
+  onDragLeave?: (e: React.DragEvent) => void;
+  onDrop?: (e: React.DragEvent) => void;
+  onDragEnd?: (e: React.DragEvent) => void;
+  onMoveUp?: () => void;
+  onMoveDown?: () => void;
+  canMoveUp?: boolean;
+  canMoveDown?: boolean;
 }
 
 export const HabitCard: React.FC<HabitCardProps> = ({
@@ -28,6 +44,19 @@ export const HabitCard: React.FC<HabitCardProps> = ({
   onToggleDate,
   onEdit,
   onDelete,
+  isDraggable = true,
+  isDragging = false,
+  isDragOver = false,
+  onDragStart,
+  onDragOver,
+  onDragEnter,
+  onDragLeave,
+  onDrop,
+  onDragEnd,
+  onMoveUp,
+  onMoveDown,
+  canMoveUp = false,
+  canMoveDown = false,
 }) => {
   const [showMenu, setShowMenu] = useState(false);
   const [showDetails, setShowDetails] = useState(false);
@@ -69,26 +98,46 @@ export const HabitCard: React.FC<HabitCardProps> = ({
   return (
     <div 
       id={`habit-card-${habit.id}`}
-      className={`group relative bg-white dark:bg-slate-900 rounded-2xl p-5 border transition-all duration-300 shadow-sm hover:shadow-md ${
-        isDoneToday
-          ? 'border-emerald-200 dark:border-emerald-900/60 bg-gradient-to-br from-white to-emerald-50/20 dark:from-slate-900 dark:to-emerald-950/10'
-          : 'border-slate-200 dark:border-slate-800'
+      draggable={isDraggable}
+      onDragStart={onDragStart}
+      onDragOver={onDragOver}
+      onDragEnter={onDragEnter}
+      onDragLeave={onDragLeave}
+      onDrop={onDrop}
+      onDragEnd={onDragEnd}
+      className={`group relative bg-white dark:bg-slate-900 rounded-2xl p-5 border transition-all duration-200 shadow-sm hover:shadow-md ${
+        isDragging
+          ? 'opacity-40 scale-[0.98] border-dashed border-indigo-400 dark:border-indigo-600 ring-2 ring-indigo-400/40 bg-indigo-50/20 dark:bg-indigo-950/20'
+          : isDragOver
+            ? 'border-indigo-500 dark:border-indigo-400 ring-4 ring-indigo-500/20 bg-indigo-50/40 dark:bg-indigo-950/30 -translate-y-1'
+            : isDoneToday
+              ? 'border-emerald-200 dark:border-emerald-900/60 bg-gradient-to-br from-white to-emerald-50/20 dark:from-slate-900 dark:to-emerald-950/10'
+              : 'border-slate-200 dark:border-slate-800'
       }`}
     >
       {/* Top Meta Bar */}
       <div className="flex items-start justify-between gap-3 mb-3">
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-2 sm:gap-3 flex-1 min-w-0">
+          
+          {/* Drag & Drop Grip Handle */}
+          <div 
+            className="p-1 rounded-lg text-slate-300 dark:text-slate-600 group-hover:text-slate-400 dark:group-hover:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-grab active:cursor-grabbing transition-colors shrink-0"
+            title="Tarik & Geser untuk mengubah urutan (Drag & Drop)"
+          >
+            <GripVertical className="w-4 h-4" />
+          </div>
+
           {/* Icon Avatar */}
           <div 
-            className="w-11 h-11 rounded-2xl flex items-center justify-center text-white shadow-sm transition-transform group-hover:scale-105"
+            className="w-10 h-10 sm:w-11 sm:h-11 rounded-2xl flex items-center justify-center text-white shadow-sm transition-transform group-hover:scale-105 shrink-0"
             style={{ backgroundColor: habit.color }}
           >
             <DynamicIcon name={habit.icon} className="w-5 h-5" />
           </div>
 
-          <div>
+          <div className="min-w-0 flex-1">
             <div className="flex items-center gap-2 flex-wrap">
-              <h3 className={`font-heading font-bold text-base sm:text-lg transition-colors ${
+              <h3 className={`font-heading font-bold text-base sm:text-lg truncate transition-colors ${
                 isDoneToday 
                   ? 'text-slate-900 dark:text-slate-100' 
                   : 'text-slate-800 dark:text-slate-200'
@@ -112,7 +161,7 @@ export const HabitCard: React.FC<HabitCardProps> = ({
         </div>
 
         {/* Action & Menu Button */}
-        <div className="flex items-center gap-1.5 relative">
+        <div className="flex items-center gap-1.5 relative shrink-0">
           {/* Streak Flame Badge */}
           <div 
             className={`flex items-center gap-1 px-2.5 py-1 rounded-xl font-bold text-xs shadow-xs transition-colors ${
@@ -154,7 +203,37 @@ export const HabitCard: React.FC<HabitCardProps> = ({
                 }} 
               />
               
-              <div className="absolute right-0 top-9 w-40 bg-white dark:bg-slate-800 rounded-xl shadow-xl border border-slate-200 dark:border-slate-700 p-1.5 z-50 animate-in fade-in zoom-in-95">
+              <div className="absolute right-0 top-9 w-44 bg-white dark:bg-slate-800 rounded-xl shadow-xl border border-slate-200 dark:border-slate-700 p-1.5 z-50 animate-in fade-in zoom-in-95">
+                {canMoveUp && onMoveUp && (
+                  <button
+                    type="button"
+                    onClick={(e) => { 
+                      e.stopPropagation(); 
+                      setShowMenu(false); 
+                      onMoveUp(); 
+                    }}
+                    className="w-full flex items-center gap-2.5 px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700 rounded-lg text-left transition-colors cursor-pointer"
+                  >
+                    <ArrowUp className="w-3.5 h-3.5 text-indigo-500" />
+                    <span>Pindah ke Atas</span>
+                  </button>
+                )}
+
+                {canMoveDown && onMoveDown && (
+                  <button
+                    type="button"
+                    onClick={(e) => { 
+                      e.stopPropagation(); 
+                      setShowMenu(false); 
+                      onMoveDown(); 
+                    }}
+                    className="w-full flex items-center gap-2.5 px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700 rounded-lg text-left transition-colors cursor-pointer"
+                  >
+                    <ArrowDown className="w-3.5 h-3.5 text-indigo-500" />
+                    <span>Pindah ke Bawah</span>
+                  </button>
+                )}
+
                 <button
                   type="button"
                   onClick={(e) => { 
@@ -182,6 +261,8 @@ export const HabitCard: React.FC<HabitCardProps> = ({
                     <span>{showDetails ? 'Tutup Detail' : 'Detail Atomic'}</span>
                   </button>
                 )}
+
+                <div className="my-1 border-t border-slate-100 dark:border-slate-700/60" />
 
                 <button
                   type="button"

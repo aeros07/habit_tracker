@@ -223,6 +223,10 @@ export default function App() {
     setHabits(prev => prev.filter(h => h.id !== habitId));
   };
 
+  const handleReorderHabits = (reorderedHabits: Habit[]) => {
+    setHabits(reorderedHabits);
+  };
+
   // Task Handlers
   const handleAddTask = (taskData: Partial<Task>) => {
     const newTask: Task = {
@@ -242,6 +246,10 @@ export default function App() {
 
     setTasks(prev => [newTask, ...prev]);
     soundManager.playChime('success');
+  };
+
+  const handleReorderTasks = (reorderedTasks: Task[]) => {
+    setTasks(reorderedTasks);
   };
 
   const handleImportAITasks = (aiTasks: Partial<Task>[]) => {
@@ -469,6 +477,7 @@ export default function App() {
             onEditHabit={handleEditHabit}
             onDeleteHabit={handleDeleteHabit}
             onOpenAICoach={() => setActiveTab('coach')}
+            onReorderHabits={handleReorderHabits}
           />
         )}
 
@@ -482,6 +491,7 @@ export default function App() {
             onToggleTask={handleToggleTask}
             onToggleSubtask={handleToggleSubtask}
             onStartFocus={handleStartFocusOnTask}
+            onReorderTasks={handleReorderTasks}
           />
         )}
 
